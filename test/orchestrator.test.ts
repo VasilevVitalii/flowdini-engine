@@ -419,31 +419,32 @@ describe('gateDue', () => {
 `;
 
   it('число REVIEW достигло порога → true', () => {
-    expect(gateDue(contentOf(twoReviews), parseSpec('reviewLimit: 2\nroles: {}\n'))).toBe(true);
+    expect(gateDue(contentOf(twoReviews), parseSpec('reviewLimit: 2\n'))).toBe(true);
   });
 
   it('ниже порога → false', () => {
     const one = twoReviews.slice(0, twoReviews.indexOf('# REVIEW 2'));
-    expect(gateDue(contentOf(one), parseSpec('reviewLimit: 2\nroles: {}\n'))).toBe(false);
+    expect(gateDue(contentOf(one), parseSpec('reviewLimit: 2\n'))).toBe(false);
   });
 
   it('без reviewLimit → false', () => {
-    expect(gateDue(contentOf(twoReviews), parseSpec('roles: {}\n'))).toBe(false);
+    expect(gateDue(contentOf(twoReviews), parseSpec(''))).toBe(false);
   });
 
   it('reviewLimit: 0 — гейт с первого REVIEW (порог 0 достигнут всегда)', () => {
-    expect(gateDue(contentOf(twoReviews), parseSpec('reviewLimit: 0\nroles: {}\n'))).toBe(true);
-    expect(gateDue(contentOf(''), parseSpec('reviewLimit: 0\nroles: {}\n'))).toBe(true);
+    expect(gateDue(contentOf(twoReviews), parseSpec('reviewLimit: 0\n'))).toBe(true);
+    expect(gateDue(contentOf(''), parseSpec('reviewLimit: 0\n'))).toBe(true);
   });
 });
 
 describe('roleBrief', () => {
   it('оси, контекст, vault, дуги роли', () => {
     const spec = parseSpec(`reviewLimit: 1
-roles:
+budget:
   AI.CODER:
-    model: deepseek-v4-pro
-    context: [vault/gi/schema.md]
+    maxTurns: 20
+context:
+  AI.CODER: [vault/gi/schema.md]
 `);
     const c = contentOf(`# ISSUE 1
 [fd-from:: AI.ANALYST]
@@ -459,14 +460,14 @@ body
 body
 `);
     const brief = roleBrief(spec, 'AI.CODER.JUNIOR', c);
-    expect(brief.spec.model).toBe('deepseek-v4-pro');
+    expect(brief.budget?.maxTurns).toBe(20);
     expect(brief.context).toEqual(['vault/gi/schema.md']);
     expect(brief.vault).toEqual(['gi/schema.md']);
     expect(brief.arcs.map((a) => a.addr)).toEqual(['ISSUE 1', 'ISSUE 2']);
   });
 
   it('рулевой ISSUE от HUMAN перебивает vault из старых ISSUE', () => {
-    const spec = parseSpec('roles: {}\n');
+    const spec = parseSpec('');
     const c = contentOf(`# ISSUE 1
 [fd-from:: AI.ANALYST]
 [fd-to:: AI.CODER]
@@ -492,7 +493,7 @@ body
   });
 
   it('без рулевого ISSUE vault накапливается по ISSUE к роли', () => {
-    const spec = parseSpec('roles: {}\n');
+    const spec = parseSpec('');
     const c = contentOf(`# ISSUE 1
 [fd-from:: AI.ANALYST]
 [fd-to:: AI.CODER]
@@ -511,7 +512,7 @@ body
   });
 
   it('vault остаётся у кодера на FIX (дуга ISSUE→CODER уже закрыта)', () => {
-    const spec = parseSpec('roles: {}\n');
+    const spec = parseSpec('');
     const c = contentOf(`# ISSUE 1
 [fd-from:: AI.ANALYST]
 [fd-to:: AI.CODER]

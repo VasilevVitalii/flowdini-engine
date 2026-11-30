@@ -2,56 +2,59 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { mcpMatrix, parseSpec, readSpec, resolveRole, validateSpec } from '../src/spec.js';
+import { parseSpec, readSpec, resolveRoleSetting, validateSpec } from '../src/spec.js';
 
 const YAML = `
 reviewLimit: 2
-roles:
+budget:
   AI.CODER:
-    model: deepseek-v4-pro
-    tools: [execute_sql, get_definition]
+    maxTurns: 20
   AI.CODER.SENIOR:
-    model: claude-sonnet
-  AI.REVIEWER:
-    tools: [get_definition]
+    maxTurns: 8
+context:
+  AI.ANALYST: [vault/gi/schema.md]
 `;
 
 describe('parseSpec', () => {
   it('парсит YAML в конфиг', () => {
     const c = parseSpec(YAML);
     expect(c.reviewLimit).toBe(2);
-    expect(c.roles['AI.CODER'].model).toBe('deepseek-v4-pro');
-    expect(c.roles['AI.CODER'].tools).toEqual(['execute_sql', 'get_definition']);
+    expect(c.budget?.['AI.CODER'].maxTurns).toBe(20);
+    expect(c.context?.['AI.ANALYST']).toEqual(['vault/gi/schema.md']);
   });
 
-  it('пустой YAML — пустые роли', () => {
-    expect(parseSpec('')).toEqual({ roles: {} });
+  it('пустой YAML — пустой конфиг', () => {
+    expect(parseSpec('')).toEqual({});
   });
 
   it('без reviewLimit — поле отсутствует', () => {
-    expect(parseSpec('roles: {}\n').reviewLimit).toBeUndefined();
+    expect(parseSpec('budget: {}\n').reviewLimit).toBeUndefined();
   });
 
   it('неизвестный ключ верхнего уровня (опечатка) — бросает', () => {
-    expect(() => parseSpec('reviewlimit: 2\nroles: {}\n')).toThrow('неизвестный ключ "reviewlimit"');
+    expect(() => parseSpec('reviewlimit: 2\n')).toThrow('неизвестный ключ "reviewlimit"');
   });
 
   it('неверный тип скалярных полей отклоняется на парсинге', () => {
-    expect(() => parseSpec('reviewLimit: "2"\nroles: {}\n')).toThrow(/reviewLimit/);
-    expect(() => parseSpec('fixMode: true\nroles: {}\n')).toThrow(/fixMode/);
-    expect(() => parseSpec('fixReference: "yes"\nroles: {}\n')).toThrow(/fixReference/);
+    expect(() => parseSpec('reviewLimit: "2"\n')).toThrow(/reviewLimit/);
+    expect(() => parseSpec('fixMode: true\n')).toThrow(/fixMode/);
+    expect(() => parseSpec('fixReference: "yes"\n')).toThrow(/fixReference/);
   });
 
-  it('роль без значения (null) — parseSpec бросает (структурная проверка до каста)', () => {
-    expect(() => parseSpec('roles:\n  AI.CODER:\n')).toThrow('roles.AI.CODER должен быть объектом');
+  it('budget без значения (null) — parseSpec бросает', () => {
+    expect(() => parseSpec('budget:\n  AI.CODER:\n')).toThrow('budget.AI.CODER должен быть объектом');
   });
 
-  it('model не строка — parseSpec бросает', () => {
-    expect(() => parseSpec('roles:\n  AI.CODER:\n    model: 42\n')).toThrow('roles.AI.CODER.model должен быть строкой');
+  it('budget.maxTurns не число — parseSpec бросает', () => {
+    expect(() => parseSpec('budget:\n  AI.CODER:\n    maxTurns: many\n')).toThrow(/maxTurns/);
   });
 
-  it('tools не массив строк — parseSpec бросает', () => {
-    expect(() => parseSpec('roles:\n  AI.CODER:\n    tools: [1]\n')).toThrow('roles.AI.CODER.tools должен быть массивом строк');
+  it('budget: неизвестный вложенный ключ — parseSpec бросает', () => {
+    expect(() => parseSpec('budget:\n  AI.CODER:\n    tokens: 5\n')).toThrow('budget.AI.CODER: неизвестный ключ "tokens"');
+  });
+
+  it('context не массив строк — parseSpec бросает', () => {
+    expect(() => parseSpec('context:\n  AI.CODER: [1]\n')).toThrow('context.AI.CODER должен быть массивом строк');
   });
 });
 
@@ -60,60 +63,59 @@ describe('validateSpec', () => {
     expect(validateSpec(parseSpec(YAML))).toEqual([]);
   });
 
-  it('невалидная нотация роли', () => {
-    const errs = validateSpec({ roles: { BAD: {} } });
+  it('невалидная нотация роли в budget', () => {
+    const errs = validateSpec({ budget: { BAD: {} } });
     expect(errs).toEqual([
-      { path: 'roles.BAD', error: 'invalid role notation: "BAD" (expect KIND.FUNC[.INSTANCE])' },
+      { path: 'budget.BAD', error: 'invalid role notation: "BAD" (expect KIND.FUNC[.INSTANCE])' },
+    ]);
+  });
+
+  it('невалидная нотация роли в context', () => {
+    const errs = validateSpec({ context: { BAD: [] } });
+    expect(errs).toEqual([
+      { path: 'context.BAD', error: 'invalid role notation: "BAD" (expect KIND.FUNC[.INSTANCE])' },
     ]);
   });
 
   it('нецелый reviewLimit', () => {
-    const errs = validateSpec({ roles: {}, reviewLimit: -1 });
+    const errs = validateSpec({ reviewLimit: -1 });
     expect(errs).toEqual([
       { path: 'reviewLimit', error: 'must be a non-negative integer, got -1' },
     ]);
   });
 
-  it('tools не массив строк — ошибка', () => {
-    const errs = validateSpec({ roles: { 'AI.CODER': { tools: [1] as unknown as string[] } } });
-    expect(errs).toEqual([{ path: 'roles.AI.CODER.tools', error: 'must be an array of strings' }]);
+  it('context не массив строк — ошибка', () => {
+    const errs = validateSpec({ context: { 'AI.CODER': [1] as unknown as string[] } });
+    expect(errs).toEqual([{ path: 'context.AI.CODER', error: 'must be an array of strings' }]);
   });
 
   it('budget.maxTurns не целое — ошибка', () => {
-    const errs = validateSpec({ roles: { 'AI.CODER': { budget: { maxTurns: 'many' } } } });
-    expect(errs).toEqual([{ path: 'roles.AI.CODER.budget.maxTurns', error: 'must be a positive integer' }]);
+    const errs = validateSpec({ budget: { 'AI.CODER': { maxTurns: 'many' as unknown as number } } });
+    expect(errs).toEqual([{ path: 'budget.AI.CODER.maxTurns', error: 'must be a positive integer' }]);
   });
 });
 
-describe('resolveRole', () => {
-  it('INSTANCE наследует FUNC и перекрывает model', () => {
-    const c = parseSpec(YAML);
-    const r = resolveRole(c, 'AI.CODER.SENIOR');
-    expect(r.model).toBe('claude-sonnet');
-    expect(r.tools).toEqual(['execute_sql', 'get_definition']);
+describe('resolveRoleSetting', () => {
+  const map = { 'AI.CODER': { maxTurns: 20 }, 'AI.CODER.SENIOR': { maxTurns: 8 } };
+
+  it('точный INSTANCE побеждает', () => {
+    expect(resolveRoleSetting(map, 'AI.CODER.SENIOR')).toEqual({ maxTurns: 8 });
   });
 
-  it('точный FUNC без INSTANCE', () => {
-    expect(resolveRole(parseSpec(YAML), 'AI.CODER').model).toBe('deepseek-v4-pro');
+  it('INSTANCE без записи наследует FUNC', () => {
+    expect(resolveRoleSetting(map, 'AI.CODER.JUNIOR')).toEqual({ maxTurns: 20 });
   });
 
-  it('роли нет — пустой spec', () => {
-    expect(resolveRole(parseSpec(YAML), 'AI.WRITER')).toEqual({});
-  });
-});
-
-describe('mcpMatrix', () => {
-  it('матрица роль → инструменты с наследованием INSTANCE→FUNC', () => {
-    const c = parseSpec(`roles:\n  AI.CODER:\n    tools: [execute_sql, get_definition]\n  AI.CODER.SENIOR:\n    tools: [get_definition]\n  AI.REVIEWER:\n    tools: [get_definition, list_tables]\n  HUMAN.ANALYST: {}\n`);
-    expect(mcpMatrix(c)).toEqual({
-      'AI.CODER': ['execute_sql', 'get_definition'],
-      'AI.CODER.SENIOR': ['get_definition'],
-      'AI.REVIEWER': ['get_definition', 'list_tables'],
-    });
+  it('точный FUNC', () => {
+    expect(resolveRoleSetting(map, 'AI.CODER')).toEqual({ maxTurns: 20 });
   });
 
-  it('роли без tools опускаются', () => {
-    expect(mcpMatrix(parseSpec('roles:\n  HUMAN.ANALYST: {}\n'))).toEqual({});
+  it('роли нет — undefined', () => {
+    expect(resolveRoleSetting(map, 'AI.WRITER')).toBeUndefined();
+  });
+
+  it('пустая карта — undefined', () => {
+    expect(resolveRoleSetting(undefined, 'AI.CODER')).toBeUndefined();
   });
 });
 
@@ -121,7 +123,7 @@ describe('readSpec', () => {
   it('читает файл', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'fd-spec-'));
     const p = join(dir, 'fd.spec.yaml');
-    await writeFile(p, 'reviewLimit: 1\nroles: {}\n');
+    await writeFile(p, 'reviewLimit: 1\nbudget: {}\n');
     expect((await readSpec(p)).reviewLimit).toBe(1);
   });
 });

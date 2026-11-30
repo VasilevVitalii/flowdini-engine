@@ -1,30 +1,23 @@
 import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
 
-/** Оси исполнения роли (SPEC-конфиг, ключ — `FUNC[.INSTANCE]`). */
-export interface TFdRoleSpec {
-  /** Модель, исполняющая роль. */
-  model?: string;
-  /** Инструменты MCP (матрица «роль → инструменты»). */
-  tools?: string[];
-  /** Права: что можно (read-only, DDL-виды, vault). */
-  rights?: Record<string, unknown>;
-  /** Бюджет: лимиты роли. */
-  budget?: Record<string, unknown>;
-  /** SPEC-биндинги — обязательный минимум контекста (файлы vault). */
-  context?: string[];
+/** Лимит tool-calling ходов роли за шаг (`budget.<роль>` в fd.spec.yaml). */
+export interface TFdBudgetSpec {
+  maxTurns?: number;
 }
 
-/** Контракт исполнения проекта (один на проект). */
+/** Контракт исполнения проекта (один на проект): оси цикла + лимиты/контекст по ролям. */
 export interface TFdSpecConfig {
   /** Порог итераций REVIEW→FIX: после него в `REVIEW` первым идёт `## Q` к HUMAN.CODER. `0` — гейт с первого REVIEW. Не задан — гейт выключен. */
   reviewLimit?: number;
-  /** Режим обработки замечаний REVIEW: `item` — отдельный FIX-раздел на каждое замечание (заголовок и свойства формирует хост; по умолчанию); `bulk` — один FIX на все замечания (заголовки и свойства пишет модель). */
+  /** Режим обработки замечаний REVIEW: `item` — отдельный FIX-раздел на каждое замечание (заголовок и свойства формирует хост; по умолчанию); `bulk` — один FIX на все замечания. */
   fixMode?: 'bulk' | 'item';
   /** При `fixMode: item`: подавать кодеру справку — предыдущие пункты этого REVIEW и ответы кодера на них. */
   fixReference?: boolean;
-  /** Реестр ролей: ключ `FUNC[.INSTANCE]`; `INSTANCE` наследует `FUNC`. */
-  roles: Record<string, TFdRoleSpec>;
+  /** Лимиты исполнения по ролям (ключ `FUNC[.INSTANCE]`); `INSTANCE` наследует `FUNC`. */
+  budget?: Record<string, TFdBudgetSpec>;
+  /** Обязательный минимум контекста роли (файлы vault); `INSTANCE` наследует `FUNC`. */
+  context?: Record<string, string[]>;
 }
 
 /** Ошибка валидации SPEC. */
@@ -37,7 +30,7 @@ export interface TFdSpecError {
 /** Нотация роли: `KIND.FUNC[.INSTANCE]` (2–3 сегмента). */
 const ROLE_RE = /^(AI|HUMAN|PROC)\.[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)?$/;
 
-/** Валидировать SPEC-конфиг: нотация ролей, типы полей, `reviewLimit`. */
+/** Валидировать SPEC-конфиг: нотация ролей в `budget`/`context`, типы полей, `reviewLimit`. */
 export function validateSpec(config: TFdSpecConfig): TFdSpecError[] {
   const errors: TFdSpecError[] = [];
   if (
@@ -62,37 +55,28 @@ export function validateSpec(config: TFdSpecConfig): TFdSpecError[] {
   if (config.fixReference !== undefined && typeof config.fixReference !== 'boolean') {
     errors.push({ path: 'fixReference', error: 'must be a boolean' });
   }
-  for (const [role, spec] of Object.entries(config.roles)) {
-    if (!ROLE_RE.test(role)) {
-      errors.push({
-        path: `roles.${role}`,
-        error: `invalid role notation: "${role}" (expect KIND.FUNC[.INSTANCE])`,
-      });
-      continue;
-    }
-    if (spec === null || spec === undefined || typeof spec !== 'object' || Array.isArray(spec)) {
-      errors.push({ path: `roles.${role}`, error: 'must be an object (mapping), not null' });
-      continue;
-    }
-    if (spec.model !== undefined && (typeof spec.model !== 'string' || spec.model.trim() === '')) {
-      errors.push({ path: `roles.${role}.model`, error: 'must be a non-empty string' });
-    }
-    if (spec.tools !== undefined && (!Array.isArray(spec.tools) || spec.tools.some((t) => typeof t !== 'string'))) {
-      errors.push({ path: `roles.${role}.tools`, error: 'must be an array of strings' });
-    }
-    if (spec.context !== undefined && (!Array.isArray(spec.context) || spec.context.some((t) => typeof t !== 'string'))) {
-      errors.push({ path: `roles.${role}.context`, error: 'must be an array of strings' });
-    }
-    if (spec.rights !== undefined && (typeof spec.rights !== 'object' || spec.rights === null || Array.isArray(spec.rights))) {
-      errors.push({ path: `roles.${role}.rights`, error: 'must be an object' });
-    }
-    if (spec.budget !== undefined && (typeof spec.budget !== 'object' || spec.budget === null || Array.isArray(spec.budget))) {
-      errors.push({ path: `roles.${role}.budget`, error: 'must be an object' });
-    }
-    const budgetMaxTurns = spec.budget?.maxTurns;
-    if (budgetMaxTurns !== undefined) {
-      if (typeof budgetMaxTurns !== 'number' || !Number.isInteger(budgetMaxTurns) || budgetMaxTurns < 1) {
-        errors.push({ path: `roles.${role}.budget.maxTurns`, error: 'must be a positive integer' });
+  for (const section of ['budget', 'context'] as const) {
+    const map = config[section];
+    if (map === undefined) continue;
+    for (const [role, v] of Object.entries(map)) {
+      if (!ROLE_RE.test(role)) {
+        errors.push({
+          path: `${section}.${role}`,
+          error: `invalid role notation: "${role}" (expect KIND.FUNC[.INSTANCE])`,
+        });
+        continue;
+      }
+      if (section === 'budget') {
+        if (v === null || typeof v !== 'object' || Array.isArray(v)) {
+          errors.push({ path: `budget.${role}`, error: 'must be an object (mapping), not null' });
+          continue;
+        }
+        const maxTurns = (v as TFdBudgetSpec).maxTurns;
+        if (maxTurns !== undefined && (typeof maxTurns !== 'number' || !Number.isInteger(maxTurns) || maxTurns < 1)) {
+          errors.push({ path: `budget.${role}.maxTurns`, error: 'must be a positive integer' });
+        }
+      } else if (v !== undefined && (!Array.isArray(v) || v.some((t) => typeof t !== 'string'))) {
+        errors.push({ path: `context.${role}`, error: 'must be an array of strings' });
       }
     }
   }
@@ -101,45 +85,52 @@ export function validateSpec(config: TFdSpecConfig): TFdSpecError[] {
 
 /**
  * Распарсить YAML в SPEC-конфиг. Неизвестные ключи и неверные типы скалярных
- * полей (`reviewLimit`/`fixMode`/`fixReference`) отклоняются здесь — результат
- * типизирован и не требует `validateSpec` для этих полей. Диапазоны и вложенные
- * role-спеки проверяет `validateSpec`.
+ * полей (`reviewLimit`/`fixMode`/`fixReference`) отклоняются здесь; диапазоны и
+ * нотацию ролей в `budget`/`context` проверяет `validateSpec`.
  */
 export function parseSpec(text: string): TFdSpecConfig {
   const raw = parse(text) as unknown;
   if (raw === null || raw === undefined) {
-    return { roles: {} };
+    return {};
   }
   if (typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('SPEC: корень должен быть объектом (mapping)');
   }
   const obj = raw as Record<string, unknown>;
-  const KNOWN_KEYS = new Set(['roles', 'reviewLimit', 'fixMode', 'fixReference']);
+  const KNOWN_KEYS = new Set(['budget', 'context', 'reviewLimit', 'fixMode', 'fixReference']);
   for (const key of Object.keys(obj)) {
     if (!KNOWN_KEYS.has(key)) throw new Error(`SPEC: неизвестный ключ "${key}"`);
   }
-  const roles = obj.roles ?? {};
-  if (typeof roles !== 'object' || roles === null || Array.isArray(roles)) {
-    throw new Error('SPEC: roles должен быть объектом');
-  }
-  // Структурные типы role-спеков проверяем до каста (невалидный YAML не должен
-  // пройти через `as TFdRoleSpec`); семантику полей оставляем `validateSpec`.
-  const config: TFdSpecConfig = { roles: {} };
-  for (const [role, spec] of Object.entries(roles as Record<string, unknown>)) {
-    if (spec === null || spec === undefined || typeof spec !== 'object' || Array.isArray(spec)) {
-      throw new Error(`SPEC: roles.${role} должен быть объектом (mapping)`);
+  const config: TFdSpecConfig = {};
+  for (const section of ['budget', 'context'] as const) {
+    const v = obj[section];
+    if (v === undefined) continue;
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) {
+      throw new Error(`SPEC: ${section} должен быть объектом (mapping)`);
     }
-    const s = spec as Record<string, unknown>;
-    if (s.model !== undefined && typeof s.model !== 'string') {
-      throw new Error(`SPEC: roles.${role}.model должен быть строкой`);
-    }
-    for (const key of ['tools', 'context', 'vault'] as const) {
-      const v = s[key];
-      if (v !== undefined && (!Array.isArray(v) || v.some((t) => typeof t !== 'string'))) {
-        throw new Error(`SPEC: roles.${role}.${key} должен быть массивом строк`);
+    const map: Record<string, unknown> = {};
+    for (const [role, val] of Object.entries(v as Record<string, unknown>)) {
+      if (section === 'budget') {
+        if (val === null || val === undefined || typeof val !== 'object' || Array.isArray(val)) {
+          throw new Error(`SPEC: budget.${role} должен быть объектом (mapping)`);
+        }
+        const b = val as Record<string, unknown>;
+        for (const k of Object.keys(b)) {
+          if (k !== 'maxTurns') throw new Error(`SPEC: budget.${role}: неизвестный ключ "${k}"`);
+        }
+        if (b.maxTurns !== undefined && typeof b.maxTurns !== 'number') {
+          throw new Error(`SPEC: budget.${role}.maxTurns должен быть числом`);
+        }
+        map[role] = b as TFdBudgetSpec;
+      } else {
+        if (val !== undefined && (!Array.isArray(val) || val.some((t) => typeof t !== 'string'))) {
+          throw new Error(`SPEC: context.${role} должен быть массивом строк`);
+        }
+        map[role] = (val ?? []) as string[];
       }
     }
-    config.roles[role] = spec as TFdRoleSpec;
+    if (section === 'budget') config.budget = map as Record<string, TFdBudgetSpec>;
+    else config.context = map as Record<string, string[]>;
   }
   if (obj.reviewLimit !== undefined) {
     if (typeof obj.reviewLimit !== 'number') {
@@ -167,24 +158,15 @@ export async function readSpec(path: string): Promise<TFdSpecConfig> {
   return parseSpec(await readFile(path, 'utf8'));
 }
 
-/** Резолв роли с наследованием: `INSTANCE` перекрывает `FUNC` по полям (массивы заменяются целиком). */
-export function resolveRole(config: TFdSpecConfig, role: string): TFdRoleSpec {
-  const parts = role.split('.');
-  const func = parts.slice(0, 2).join('.');
-  const base = config.roles[func] ?? {};
-  const overlay = parts.length > 2 ? (config.roles[role] ?? {}) : {};
-  return { ...base, ...overlay };
-}
-
 /**
- * Матрица MCP «роль → инструменты»: для каждого ключа реестра — резолвнутые
- * `tools` (с наследованием `INSTANCE`→`FUNC`). Ключи без инструментов опускаются.
+ * Резолв настройки роли с наследованием `INSTANCE`→`FUNC`: точный ключ `role`
+ * побеждает; иначе — его `FUNC` (первые два сегмента). `AI.CODER.SENIOR` без
+ * собственной записи наследует `AI.CODER`.
  */
-export function mcpMatrix(config: TFdSpecConfig): Record<string, string[]> {
-  const matrix: Record<string, string[]> = {};
-  for (const role of Object.keys(config.roles)) {
-    const tools = resolveRole(config, role).tools;
-    if (tools !== undefined && tools.length > 0) matrix[role] = tools;
-  }
-  return matrix;
+export function resolveRoleSetting<T>(map: Record<string, T> | undefined, role: string): T | undefined {
+  if (map === undefined) return undefined;
+  if (Object.prototype.hasOwnProperty.call(map, role)) return map[role];
+  const parts = role.split('.');
+  if (parts.length > 2) return map[parts.slice(0, 2).join('.')];
+  return undefined;
 }

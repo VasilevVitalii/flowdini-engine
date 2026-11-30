@@ -70,7 +70,7 @@ const errors = await taskCheck('/path/to/task', { exclude: ['issue-draft.md', 'i
 
 - `PART1` строго фиксирован: `AI` (модель), `HUMAN` (человек), `PROC` (внешний процесс);
 - `PART2` — уточнение роли, определяется в рамках конкретного SPEC;
-- `PART3` (опционален) — INSTANCE, перекрывающий FUNC наследованием по полям (см. `resolveRole`).
+- `PART3` (опционален) — INSTANCE, перекрывающий FUNC наследованием по полям (см. `resolveRoleSetting`).
 
 Примеры: `AI.ARCHITECT`, `AI.CODER`, `AI.CODER.SENIOR`, `HUMAN.CODER`, `HUMAN.ANALYST`, `PROC.TESTS`.
 
@@ -107,42 +107,30 @@ const { manifestPath, files } = await captureSnapshot('/path/to/task', 2, [
 
 ### SPEC-конфиг (`spec.ts`)
 
-Декларативный контракт исполнения проекта — YAML-файл `fd.spec.yaml` (один на проект, в корне). Движок читает его и раздаёт ролям оси исполнения; сам инструменты не держит (матрица MCP — данные SPEC, не ядро).
+Декларативный контракт исполнения проекта — YAML-файл `fd.spec.yaml` (один на проект, в корне): оси цикла (`reviewLimit`/`fixMode`/`fixReference`) и лимиты/контекст по ролям. Модель роли живёт в `fd.role.yaml`, инструменты и права MCP — в `fd.mcp.yaml` (оба — зона cli, не ядра).
 
 ```yaml
 reviewLimit: 2          # порог итераций REVIEW→FIX; после него в REVIEW идёт ## Q к HUMAN.CODER (0 — гейт с первого REVIEW)
 fixMode: item           # item (дефолт): отдельный FIX на замечание; bulk: один FIX на все
 fixReference: false     # при fixMode: item — подавать кодеру справку (предыдущие пункты + ответы)
 
-roles:
-  AI.ANALYST:
-    model: deepseek-v4-pro
-    tools: [get_definition, describe_table]
-    rights: { db: read, vault: full }
-    budget: { tokens: 60000 }
-    context: [vault/gi/schema.md]   # SPEC-биндинги — обязательный минимум контекста
+budget:                 # лимит tool-calling ходов роли за шаг (INSTANCE наследует FUNC)
   AI.CODER:
-    model: deepseek-v4-pro
-    tools: [execute_sql, get_definition]
-    rights: { db: [procedure, function, view] }
-  AI.CODER.SENIOR:      # INSTANCE перекрывает FUNC (наследование по полям)
-    model: claude-sonnet-4
-  AI.REVIEWER:
-    model: deepseek-v4-pro
-    tools: [get_definition, describe_table, list_views]
-    rights: { db: read }
-  HUMAN.ANALYST: {}
-  HUMAN.CODER: {}
+    maxTurns: 20
+  AI.CODER.SENIOR:
+    maxTurns: 8
+context:                # SPEC-биндинги — обязательный минимум контекста роли (fail-closed)
+  AI.ANALYST: [vault/gi/schema.md]
 ```
 
 API:
 
-- `parseSpec(text)` — YAML → `TFdSpecConfig`; неизвестный ключ верхнего уровня, неверный тип скалярных полей (`reviewLimit`/`fixMode`/`fixReference`) и структурно невалидные role-спеки (значение — объект; `model` — строка; `tools`/`context`/`vault` — массив строк) бросают до каста — диапазоны и семантику role-спеков проверяет `validateSpec`;
+- `parseSpec(text)` — YAML → `TFdSpecConfig`; неизвестный ключ верхнего уровня, неверный тип скалярных полей (`reviewLimit`/`fixMode`/`fixReference`) и структурно невалидные секции `budget`/`context` (значение — объект; `budget.<роль>.maxTurns` — число; `context.<роль>` — массив строк) бросают до каста — диапазоны и нотацию ролей проверяет `validateSpec`;
 - `readSpec(path)` — прочитать `fd.spec.yaml`;
-- `validateSpec(config)` — `TFdSpecError[]`: нотация роли (`KIND.FUNC[.INSTANCE]`, 2–3 сегмента), типы полей, `reviewLimit` (целое ≥ 0), `fixMode` (`bulk`|`item`), `budget.maxTurns` (целое ≥ 1);
-- `resolveRole(config, role)` — резолв оси с наследованием: `AI.CODER.SENIOR` наследует `tools`/`rights`/`budget`/`context` от `AI.CODER` и перекрывает `model`; массивы заменяются целиком, не конкатенируются.
+- `validateSpec(config)` — `TFdSpecError[]`: нотация роли (`KIND.FUNC[.INSTANCE]`, 2–3 сегмента), типы полей, `reviewLimit` (целое ≥ 0), `fixMode` (`bulk`|`item`), `budget.maxTurns` (целое ≥ 1), `context` (массив строк);
+- `resolveRoleSetting(map, role)` — резолв настройки роли из карты (`budget`/`context`) с наследованием: `AI.CODER.SENIOR` без собственной записи наследует `AI.CODER`; точный ключ `INSTANCE` побеждает.
 
-Поля роли: `model` (модель), `tools` (матрица MCP «роль → инструменты»), `rights` (что можно: read-only, DDL-виды, vault), `budget` (лимиты, в т.ч. `maxTurns` — лимит tool-calling ходов), `context` (SPEC-биндинги). Все опциональны; `reviewLimit` не задан → гейт `## Q` выключен; `reviewLimit: 0` → гейт с первого REVIEW; `fixMode` не задан → `item` (дефолт в драйвере, парсер копирует поле только если задано).
+`budget` (лимиты исполнения) и `context` (SPEC-биндинги — обязательный минимум контекста роли) — карты по ролям с наследованием `INSTANCE`→`FUNC`. Все опциональны; `reviewLimit` не задан → гейт `## Q` выключен; `reviewLimit: 0` → гейт с первого REVIEW; `fixMode` не задан → `item` (дефолт в драйвере, парсер копирует поле только если задано). Модель роли и инструменты MCP в SPEC не входят — они в `fd.role.yaml` и `fd.mcp.yaml` (зона cli).
 
 ### Оркестратор (`orchestrator.ts`)
 
@@ -151,7 +139,7 @@ API:
 - `openArcs(content)` — состояние: топики с `fd-to`, не закрытые ни одним `fd-reply` (внутри файла), в причинном порядке. Дуга закрывается ответом с `fd-reply` на адрес `L1#L2[#L3]`, стоящим позже в документе, от автора, покрываемого адресатом (`roleCovers(to, from)`) — ответ из прошлого или от постороннего дугу не закрывает. Всё до последнего рулевого `ISSUE` от `HUMAN.*` или до `# DONE n` отбрасывается (`steeringCutoff`); дуги ПОСЛЕ `DONE` (переоткрытие) учитываются. Автор дуги — `fd-from` топика.
 - `nextStep(content)` — следующий ход: HUMAN-дуги приоритетнее (гибридный гейт — пока человек не ответил, AI не приступает), иначе первая оставшаяся дуга (не обязательно AI — в т.ч. `PROC.*`). Рекомендуемый раздел: `ISSUE→CODE/REVIEW`, `CODE/FIX→REVIEW`, `REVIEW→FIX`, `QUESTIONS→ANSWERS`; `ISSUE→AI.ANALYST` — `null` (аналитик решает сам).
 - `gateDue(content, spec)` — нужен ли `## Q` в следующем `REVIEW`: число REVIEW-итераций достигло `spec.reviewLimit` (без порога — выключен).
-- `roleBrief(spec, role, content)` — поручение роли: оси (резолв с наследованием), SPEC-биндинги `context`, `fd-vault` из адресованных `ISSUE`, открытые дуги этой роли.
+- `roleBrief(spec, role, content)` — поручение роли: budget (резолв с наследованием), SPEC-биндинги `context`, `fd-vault` из адресованных `ISSUE`, открытые дуги этой роли.
 
 Цикл исполнения (вне ядра): `nextStep` → `roleBrief` → агент-роль пишет раздел → `taskCheck` → снапшот после `CODE`/`FIX` → снова `nextStep`, пока не `DONE`.
 
@@ -162,7 +150,7 @@ API:
 - `extractDbObjects(content)` — объекты из `## OBJECT`-топиков (`obj-path`/`obj-kind`/`obj-action`); неполные пропускаются (их ловит `taskCheck`).
 - `validateDbObject(objects, lookup)` — сверка против фактов БД: `obj-kind` ∈ {`procedure`,`function`,`view`}, `obj-action` ∈ {`create`,`edit`}; `create` ⇒ объекта нет; `edit` ⇒ объект есть; тип в БД совпадает с `obj-kind`. Факт `exists: true` с `kind: null` (тип не определили) и `exists: null` с `reason` — ошибки, не исключения; исключение из `lookup` тоже превращается в `TFdDbError`. Возвращает `TFdDbError[]` (`objPath` + `error`).
 - `collectSnapshot(objects, getDefinition, { onError? })` — определения (`get_definition` MCP) → `TFdSnapshotObject[]` для `captureSnapshot`; `onError` ловит сбой (объект пропускается) вместо throw.
-- `mcpMatrix(spec)` (в `spec.ts`) — матрица «роль → инструменты» из `roles[*].tools` с наследованием `INSTANCE`→`FUNC`; роли без `tools` опускаются.
+- `resolveRoleSetting(map, role)` (в `spec.ts`) — резолв настройки роли (`budget`/`context`) с наследованием `INSTANCE`→`FUNC`.
 
 Колбэки: `TFdDbLookup = (objPath) => Promise<TFdDbFact>`, `TFdGetDefinition = (objPath) => Promise<string>`. `TFdDbFact` — `{ exists: true, kind }` (kind может быть `null`: тип не определили) | `{ exists: false, kind: null }` | `{ exists: null, kind: null, reason? }` (не удалось проверить, с причиной). Адаптер нетипизирован: его исключения `validateDbObject` ловит и превращает в ошибки.
 

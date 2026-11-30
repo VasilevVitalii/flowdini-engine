@@ -1,8 +1,8 @@
 import type { TFdContent } from 'flowdini-spec';
 import { extractLinks, parseAddr, topicAddr, topicFields } from './addr.js';
 import { roleCovers } from './role.js';
-import { resolveRole } from './spec.js';
-import type { TFdRoleSpec, TFdSpecConfig } from './spec.js';
+import { resolveRoleSetting } from './spec.js';
+import type { TFdBudgetSpec, TFdSpecConfig } from './spec.js';
 import { level1List, reviewFixIterations, isCrashed, isDone } from './state.js';
 
 /** Открытая дуга: топик с `fd-to`, на который ещё никто не ответил (`fd-reply`). */
@@ -144,8 +144,8 @@ export function gateDue(content: TFdContent, spec: TFdSpecConfig): boolean {
 export interface TFdRoleBrief {
   /** Роль (как запрошена). */
   role: string;
-  /** Резолв осей с наследованием `INSTANCE`→`FUNC`. */
-  spec: TFdRoleSpec;
+  /** Бюджет роли (`budget.<роль>` из SPEC) с наследованием `INSTANCE`→`FUNC`. */
+  budget?: TFdBudgetSpec;
   /** SPEC-биндинги (`context`) — обязательный минимум контекста. */
   context: string[];
   /** Файлы vault из `ISSUE`, адресованных роли (`fd-vault`). */
@@ -156,7 +156,8 @@ export interface TFdRoleBrief {
 
 /** Собрать поручение роли: оси, SPEC-биндинги, `fd-vault`, её открытые дуги. */
 export function roleBrief(spec: TFdSpecConfig, role: string, content: TFdContent): TFdRoleBrief {
-  const roleSpec = resolveRole(spec, role);
+  const budget = resolveRoleSetting(spec.budget, role);
+  const context = resolveRoleSetting(spec.context, role) ?? [];
   const arcs = openArcs(content).filter((a) => a.to.some((r) => roleCovers(r, role)));
   // vault из ISSUE до рулевого ISSUE перебит так же, как и дуги: не виден последующим ролям.
   const steerAt = steeringCutoff(content);
@@ -169,5 +170,5 @@ export function roleBrief(spec: TFdSpecConfig, role: string, content: TFdContent
     if (!to.some((r) => roleCovers(r, role))) return;
     vault.push(...topicFields(item.topic, 'fd-vault'));
   });
-  return { role, spec: roleSpec, context: roleSpec.context ?? [], vault, arcs };
+  return { role, budget, context, vault, arcs };
 }
