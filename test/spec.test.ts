@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { parseSpec, readSpec, resolveRoleSetting, validateSpec } from '../src/spec.js';
 
 const YAML = `
-reviewLimit: 2
+review-limit: 2
 budget:
   AI.CODER:
-    maxTurns: 20
+    max-turns: 20
   AI.CODER.SENIOR:
-    maxTurns: 8
+    max-turns: 8
 context:
   AI.ANALYST: [vault/gi/schema.md]
 `;
@@ -36,9 +36,9 @@ describe('parseSpec', () => {
   });
 
   it('неверный тип скалярных полей отклоняется на парсинге', () => {
-    expect(() => parseSpec('reviewLimit: "2"\n')).toThrow(/reviewLimit/);
-    expect(() => parseSpec('fixMode: true\n')).toThrow(/fixMode/);
-    expect(() => parseSpec('fixReference: "yes"\n')).toThrow(/fixReference/);
+    expect(() => parseSpec('review-limit: "2"\n')).toThrow(/review-limit/);
+    expect(() => parseSpec('fix-mode: true\n')).toThrow(/fix-mode/);
+    expect(() => parseSpec('fix-reference: "yes"\n')).toThrow(/fix-reference/);
   });
 
   it('budget без значения (null) — parseSpec бросает', () => {
@@ -46,7 +46,7 @@ describe('parseSpec', () => {
   });
 
   it('budget.maxTurns не число — parseSpec бросает', () => {
-    expect(() => parseSpec('budget:\n  AI.CODER:\n    maxTurns: many\n')).toThrow(/maxTurns/);
+    expect(() => parseSpec('budget:\n  AI.CODER:\n    max-turns: many\n')).toThrow(/max-turns/);
   });
 
   it('budget: неизвестный вложенный ключ — parseSpec бросает', () => {
@@ -123,7 +123,7 @@ describe('readSpec', () => {
   it('читает файл', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'fd-spec-'));
     const p = join(dir, 'fd.spec.yaml');
-    await writeFile(p, 'reviewLimit: 1\nbudget: {}\n');
+    await writeFile(p, 'review-limit: 1\nbudget: {}\n');
     expect((await readSpec(p)).reviewLimit).toBe(1);
   });
 });

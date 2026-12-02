@@ -85,7 +85,7 @@ export function validateSpec(config: TFdSpecConfig): TFdSpecError[] {
 
 /**
  * Распарсить YAML в SPEC-конфиг. Неизвестные ключи и неверные типы скалярных
- * полей (`reviewLimit`/`fixMode`/`fixReference`) отклоняются здесь; диапазоны и
+ * полей (`review-limit`/`fix-mode`/`fix-reference`) отклоняются здесь; диапазоны и
  * нотацию ролей в `budget`/`context` проверяет `validateSpec`.
  */
 export function parseSpec(text: string): TFdSpecConfig {
@@ -97,7 +97,7 @@ export function parseSpec(text: string): TFdSpecConfig {
     throw new Error('SPEC: корень должен быть объектом (mapping)');
   }
   const obj = raw as Record<string, unknown>;
-  const KNOWN_KEYS = new Set(['budget', 'context', 'reviewLimit', 'fixMode', 'fixReference']);
+  const KNOWN_KEYS = new Set(['budget', 'context', 'review-limit', 'fix-mode', 'fix-reference']);
   for (const key of Object.keys(obj)) {
     if (!KNOWN_KEYS.has(key)) throw new Error(`SPEC: неизвестный ключ "${key}"`);
   }
@@ -116,12 +116,12 @@ export function parseSpec(text: string): TFdSpecConfig {
         }
         const b = val as Record<string, unknown>;
         for (const k of Object.keys(b)) {
-          if (k !== 'maxTurns') throw new Error(`SPEC: budget.${role}: неизвестный ключ "${k}"`);
+          if (k !== 'max-turns') throw new Error(`SPEC: budget.${role}: неизвестный ключ "${k}"`);
         }
-        if (b.maxTurns !== undefined && typeof b.maxTurns !== 'number') {
-          throw new Error(`SPEC: budget.${role}.maxTurns должен быть числом`);
+        if (b['max-turns'] !== undefined && typeof b['max-turns'] !== 'number') {
+          throw new Error(`SPEC: budget.${role}.max-turns должен быть числом`);
         }
-        map[role] = b as TFdBudgetSpec;
+        map[role] = { maxTurns: b['max-turns'] as number | undefined };
       } else {
         if (val !== undefined && (!Array.isArray(val) || val.some((t) => typeof t !== 'string'))) {
           throw new Error(`SPEC: context.${role} должен быть массивом строк`);
@@ -132,23 +132,23 @@ export function parseSpec(text: string): TFdSpecConfig {
     if (section === 'budget') config.budget = map as Record<string, TFdBudgetSpec>;
     else config.context = map as Record<string, string[]>;
   }
-  if (obj.reviewLimit !== undefined) {
-    if (typeof obj.reviewLimit !== 'number') {
-      throw new Error(`SPEC: reviewLimit должен быть числом, получено ${JSON.stringify(obj.reviewLimit)}`);
+  if (obj['review-limit'] !== undefined) {
+    if (typeof obj['review-limit'] !== 'number') {
+      throw new Error(`SPEC: review-limit должен быть числом, получено ${JSON.stringify(obj['review-limit'])}`);
     }
-    config.reviewLimit = obj.reviewLimit;
+    config.reviewLimit = obj['review-limit'];
   }
-  if (obj.fixMode !== undefined) {
-    if (obj.fixMode !== 'bulk' && obj.fixMode !== 'item') {
-      throw new Error(`SPEC: fixMode должен быть "bulk" или "item", получено ${JSON.stringify(obj.fixMode)}`);
+  if (obj['fix-mode'] !== undefined) {
+    if (obj['fix-mode'] !== 'bulk' && obj['fix-mode'] !== 'item') {
+      throw new Error(`SPEC: fix-mode должен быть "bulk" или "item", получено ${JSON.stringify(obj['fix-mode'])}`);
     }
-    config.fixMode = obj.fixMode;
+    config.fixMode = obj['fix-mode'];
   }
-  if (obj.fixReference !== undefined) {
-    if (typeof obj.fixReference !== 'boolean') {
-      throw new Error(`SPEC: fixReference должен быть boolean, получено ${JSON.stringify(obj.fixReference)}`);
+  if (obj['fix-reference'] !== undefined) {
+    if (typeof obj['fix-reference'] !== 'boolean') {
+      throw new Error(`SPEC: fix-reference должен быть boolean, получено ${JSON.stringify(obj['fix-reference'])}`);
     }
-    config.fixReference = obj.fixReference;
+    config.fixReference = obj['fix-reference'];
   }
   return config;
 }

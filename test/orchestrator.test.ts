@@ -419,30 +419,30 @@ describe('gateDue', () => {
 `;
 
   it('число REVIEW достигло порога → true', () => {
-    expect(gateDue(contentOf(twoReviews), parseSpec('reviewLimit: 2\n'))).toBe(true);
+    expect(gateDue(contentOf(twoReviews), parseSpec('review-limit: 2\n'))).toBe(true);
   });
 
   it('ниже порога → false', () => {
     const one = twoReviews.slice(0, twoReviews.indexOf('# REVIEW 2'));
-    expect(gateDue(contentOf(one), parseSpec('reviewLimit: 2\n'))).toBe(false);
+    expect(gateDue(contentOf(one), parseSpec('review-limit: 2\n'))).toBe(false);
   });
 
   it('без reviewLimit → false', () => {
     expect(gateDue(contentOf(twoReviews), parseSpec(''))).toBe(false);
   });
 
-  it('reviewLimit: 0 — гейт с первого REVIEW (порог 0 достигнут всегда)', () => {
-    expect(gateDue(contentOf(twoReviews), parseSpec('reviewLimit: 0\n'))).toBe(true);
-    expect(gateDue(contentOf(''), parseSpec('reviewLimit: 0\n'))).toBe(true);
+  it('review-limit: 0 — гейт с первого REVIEW (порог 0 достигнут всегда)', () => {
+    expect(gateDue(contentOf(twoReviews), parseSpec('review-limit: 0\n'))).toBe(true);
+    expect(gateDue(contentOf(''), parseSpec('review-limit: 0\n'))).toBe(true);
   });
 });
 
 describe('roleBrief', () => {
   it('оси, контекст, vault, дуги роли', () => {
-    const spec = parseSpec(`reviewLimit: 1
+    const spec = parseSpec(`review-limit: 1
 budget:
   AI.CODER:
-    maxTurns: 20
+    max-turns: 20
 context:
   AI.CODER: [vault/gi/schema.md]
 `);
