@@ -16,7 +16,7 @@ export interface TFdSpecConfig {
   fixReference?: boolean;
   /** Лимиты исполнения по ролям (ключ `FUNC[.INSTANCE]`); `INSTANCE` наследует `FUNC`. */
   budget?: Record<string, TFdBudgetSpec>;
-  /** Обязательный минимум контекста роли (файлы vault); `INSTANCE` наследует `FUNC`. */
+  /** Обязательный минимум контекста роли (файлы knowledge); `INSTANCE` наследует `FUNC`. */
   context?: Record<string, string[]>;
 }
 

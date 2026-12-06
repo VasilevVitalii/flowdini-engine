@@ -24,7 +24,7 @@ export interface TFdNextStep {
 }
 
 /** Индекс последнего рулевого ISSUE от HUMAN (`HUMAN.*` в `fd-from`) или -1, если нет.
- * Рулевой ISSUE перебивает всё, что было ДО него: и старые открытые дуги, и выданный ранее vault. */
+ * Рулевой ISSUE перебивает всё, что было ДО него: и старые открытые дуги, и выданный ранее knowledge. */
 function steeringCutoff(content: TFdContent): number {
   let steerAt = -1;
   content.itemList.forEach((item, i) => {
@@ -140,7 +140,7 @@ export function gateDue(content: TFdContent, spec: TFdSpecConfig): boolean {
   return reviewFixIterations(content) >= spec.reviewLimit;
 }
 
-/** Поручение роли: оси исполнения + контекст + vault + открытые дуги к этой роли. */
+/** Поручение роли: оси исполнения + контекст + knowledge + открытые дуги к этой роли. */
 export interface TFdRoleBrief {
   /** Роль (как запрошена). */
   role: string;
@@ -148,27 +148,27 @@ export interface TFdRoleBrief {
   budget?: TFdBudgetSpec;
   /** SPEC-биндинги (`context`) — обязательный минимум контекста. */
   context: string[];
-  /** Файлы vault из `ISSUE`, адресованных роли (`fd-vault`). */
-  vault: string[];
+  /** Файлы knowledge из `ISSUE`, адресованных роли (`fd-knowledge`). */
+  knowledge: string[];
   /** Открытые дуги, адресованные этой роли (адресат покрывает роль). */
   arcs: TFdOpenArc[];
 }
 
-/** Собрать поручение роли: оси, SPEC-биндинги, `fd-vault`, её открытые дуги. */
+/** Собрать поручение роли: оси, SPEC-биндинги, `fd-knowledge`, её открытые дуги. */
 export function roleBrief(spec: TFdSpecConfig, role: string, content: TFdContent): TFdRoleBrief {
   const budget = resolveRoleSetting(spec.budget, role);
   const context = resolveRoleSetting(spec.context, role) ?? [];
   const arcs = openArcs(content).filter((a) => a.to.some((r) => roleCovers(r, role)));
-  // vault из ISSUE до рулевого ISSUE перебит так же, как и дуги: не виден последующим ролям.
+  // knowledge из ISSUE до рулевого ISSUE перебит так же, как и дуги: не виден последующим ролям.
   const steerAt = steeringCutoff(content);
-  const vault: string[] = [];
+  const knowledge: string[] = [];
   content.itemList.forEach((item, i) => {
     if (i < steerAt) return;
     const l1 = item.topic.level1;
     if (l1 === null || l1.title !== 'ISSUE' || item.topic.level2 !== null) return;
     const to = topicFields(item.topic, 'fd-to');
     if (!to.some((r) => roleCovers(r, role))) return;
-    vault.push(...topicFields(item.topic, 'fd-vault'));
+    knowledge.push(...topicFields(item.topic, 'fd-knowledge'));
   });
-  return { role, budget, context, vault, arcs };
+  return { role, budget, context, knowledge, arcs };
 }

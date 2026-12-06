@@ -438,18 +438,18 @@ describe('gateDue', () => {
 });
 
 describe('roleBrief', () => {
-  it('оси, контекст, vault, дуги роли', () => {
+  it('оси, контекст, knowledge, дуги роли', () => {
     const spec = parseSpec(`review-limit: 1
 budget:
   AI.CODER:
     max-turns: 20
 context:
-  AI.CODER: [vault/gi/schema.md]
+  AI.CODER: [knowledge/gi/schema.md]
 `);
     const c = contentOf(`# ISSUE 1
 [fd-from:: AI.ANALYST]
 [fd-to:: AI.CODER]
-[fd-vault:: gi/schema.md]
+[fd-knowledge:: gi/schema.md]
 
 body
 
@@ -461,17 +461,17 @@ body
 `);
     const brief = roleBrief(spec, 'AI.CODER.JUNIOR', c);
     expect(brief.budget?.maxTurns).toBe(20);
-    expect(brief.context).toEqual(['vault/gi/schema.md']);
-    expect(brief.vault).toEqual(['gi/schema.md']);
+    expect(brief.context).toEqual(['knowledge/gi/schema.md']);
+    expect(brief.knowledge).toEqual(['gi/schema.md']);
     expect(brief.arcs.map((a) => a.addr)).toEqual(['ISSUE 1', 'ISSUE 2']);
   });
 
-  it('рулевой ISSUE от HUMAN перебивает vault из старых ISSUE', () => {
+  it('рулевой ISSUE от HUMAN перебивает knowledge из старых ISSUE', () => {
     const spec = parseSpec('');
     const c = contentOf(`# ISSUE 1
 [fd-from:: AI.ANALYST]
 [fd-to:: AI.CODER]
-[fd-vault:: a.md]
+[fd-knowledge:: a.md]
 
 body
 
@@ -484,39 +484,39 @@ body
 # ISSUE 3
 [fd-from:: AI.ANALYST]
 [fd-to:: AI.CODER]
-[fd-vault:: b.md]
+[fd-knowledge:: b.md]
 
 body
 `);
     // a.md из ISSUE 1 — до рулевого ISSUE 2 → перебит; b.md из ISSUE 3 — остаётся.
-    expect(roleBrief(spec, 'AI.CODER.JUNIOR', c).vault).toEqual(['b.md']);
+    expect(roleBrief(spec, 'AI.CODER.JUNIOR', c).knowledge).toEqual(['b.md']);
   });
 
-  it('без рулевого ISSUE vault накапливается по ISSUE к роли', () => {
+  it('без рулевого ISSUE knowledge накапливается по ISSUE к роли', () => {
     const spec = parseSpec('');
     const c = contentOf(`# ISSUE 1
 [fd-from:: AI.ANALYST]
 [fd-to:: AI.CODER]
-[fd-vault:: a.md]
+[fd-knowledge:: a.md]
 
 body
 
 # ISSUE 2
 [fd-from:: AI.ANALYST]
 [fd-to:: AI.CODER]
-[fd-vault:: b.md]
+[fd-knowledge:: b.md]
 
 body
 `);
-    expect(roleBrief(spec, 'AI.CODER.JUNIOR', c).vault).toEqual(['a.md', 'b.md']);
+    expect(roleBrief(spec, 'AI.CODER.JUNIOR', c).knowledge).toEqual(['a.md', 'b.md']);
   });
 
-  it('vault остаётся у кодера на FIX (дуга ISSUE→CODER уже закрыта)', () => {
+  it('knowledge остаётся у кодера на FIX (дуга ISSUE→CODER уже закрыта)', () => {
     const spec = parseSpec('');
     const c = contentOf(`# ISSUE 1
 [fd-from:: AI.ANALYST]
 [fd-to:: AI.CODER]
-[fd-vault:: a.md]
+[fd-knowledge:: a.md]
 
 body
 
@@ -534,7 +534,7 @@ code
 
 review
 `);
-    // ISSUE 1 → CODER закрыт ответом CODE 1, но vault не должен пропадать на FIX.
-    expect(roleBrief(spec, 'AI.CODER.SENIOR', c).vault).toEqual(['a.md']);
+    // ISSUE 1 → CODER закрыт ответом CODE 1, но knowledge не должен пропадать на FIX.
+    expect(roleBrief(spec, 'AI.CODER.SENIOR', c).knowledge).toEqual(['a.md']);
   });
 });

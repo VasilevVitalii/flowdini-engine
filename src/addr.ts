@@ -18,7 +18,7 @@ export function topicAddr(topic: TFdTopic): string {
 /**
  * Значения поля `param` только из СВОЙСТВ топика (`source: 'topic'` / преамбула),
  * не из тела (`source: 'body'`): поле в теле — проза модели, оно НЕ управляет
- * процессом (не создаёт/не закрывает дуги, не выдаёт vault).
+ * процессом (не создаёт/не закрывает дуги, не выдаёт knowledge).
  */
 export function topicFields(topic: TFdTopic, param: string): string[] {
   return topic.inlineList

@@ -12,7 +12,7 @@ budget:
   AI.CODER.SENIOR:
     max-turns: 8
 context:
-  AI.ANALYST: [vault/gi/schema.md]
+  AI.ANALYST: [knowledge/gi/schema.md]
 `;
 
 describe('parseSpec', () => {
@@ -20,7 +20,7 @@ describe('parseSpec', () => {
     const c = parseSpec(YAML);
     expect(c.reviewLimit).toBe(2);
     expect(c.budget?.['AI.CODER'].maxTurns).toBe(20);
-    expect(c.context?.['AI.ANALYST']).toEqual(['vault/gi/schema.md']);
+    expect(c.context?.['AI.ANALYST']).toEqual(['knowledge/gi/schema.md']);
   });
 
   it('пустой YAML — пустой конфиг', () => {

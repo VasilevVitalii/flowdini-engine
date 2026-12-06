@@ -19,8 +19,8 @@ export interface TFdTaskError {
 export interface TFdTaskCheckOptions {
   /** Имена файлов (с `.md`), которые не являются fd-файлами и не проверяются. */
   exclude?: string[];
-  /** Корень vault: если задан, файлы из `fd-vault` проверяются на существование. */
-  vaultRoot?: string;
+  /** Корень knowledge: если задан, файлы из `fd-knowledge` проверяются на существование. */
+  knowledgeRoot?: string;
   /** Подменить содержимое файла при проверке (напр. `chat.md`-кандидата ДО
    *  публикации): этот текст используется вместо чтения с диска. */
   override?: { fileName: string; text: string };
@@ -30,7 +30,7 @@ export interface TFdTaskCheckOptions {
  * Проверка всех `.md`-файлов каталога: дубли заголовков, заголовки без номера,
  * поля на строке заголовка, сиротские уровни, ожидание от нескольких ролей,
  * битые ссылки (внутри файла и на другие файлы), терминальность `DONE`,
- * матрица `ISSUE`, полнота/согласованность `OBJECT`, ссылки `fd-vault`.
+ * матрица `ISSUE`, полнота/согласованность `OBJECT`, ссылки `fd-knowledge`.
  * Возвращает плоский список — по одной записи на ошибку, с именем файла.
  */
 
@@ -60,8 +60,8 @@ export async function taskCheck(taskDir: string, opts: TFdTaskCheckOptions = {})
     for (const error of checkContent(content, resolveExternal)) {
       result.push({ relativeFileName: name, error });
     }
-    if (opts.vaultRoot !== undefined) {
-      for (const error of await checkVault(content, opts.vaultRoot)) {
+    if (opts.knowledgeRoot !== undefined) {
+      for (const error of await checkKnowledge(content, opts.knowledgeRoot)) {
         result.push({ relativeFileName: name, error });
       }
     }
@@ -281,35 +281,35 @@ function checkContent(
   return errors;
 }
 
-/** Проверка `fd-vault`: файлы из списка обязаны существовать в корне vault. */
-async function checkVault(content: TFdContent, vaultRoot: string): Promise<string[]> {
+/** Проверка `fd-knowledge`: файлы из списка обязаны существовать в корне knowledge. */
+async function checkKnowledge(content: TFdContent, knowledgeRoot: string): Promise<string[]> {
   const errors: string[] = [];
   const vals: string[] = [];
-  for (const f of content.inlineList) if (f.param === 'fd-vault') vals.push(...f.valueList);
-  for (const item of content.itemList) vals.push(...topicFields(item.topic, 'fd-vault'));
+  for (const f of content.inlineList) if (f.param === 'fd-knowledge') vals.push(...f.valueList);
+  for (const item of content.itemList) vals.push(...topicFields(item.topic, 'fd-knowledge'));
 
-  // Реальный корень vault (по symlink); без него все ссылки битые.
-  const vaultReal = await realpath(vaultRoot).catch(() => null);
-  if (vaultReal === null) {
-    errors.push(`vault root not found: "${vaultRoot}"`);
+  // Реальный корень knowledge (по symlink); без него все ссылки битые.
+  const knowledgeReal = await realpath(knowledgeRoot).catch(() => null);
+  if (knowledgeReal === null) {
+    errors.push(`knowledge root not found: "${knowledgeRoot}"`);
     return errors;
   }
   for (const v of vals) {
-    const p = resolve(vaultRoot, v);
+    const p = resolve(knowledgeRoot, v);
     const rp = await realpath(p).catch(() => null);
     if (rp === null) {
-      errors.push(`vault file not found: "${v}"`);
+      errors.push(`knowledge file not found: "${v}"`);
       continue;
     }
-    // Containment: ссылка не должна выходить за vaultRoot (напр. `../../etc/passwd`).
-    if (rp !== vaultReal && !rp.startsWith(vaultReal + sep)) {
-      errors.push(`vault file outside vault: "${v}"`);
+    // Containment: ссылка не должна выходить за knowledgeRoot (напр. `../../etc/passwd`).
+    if (rp !== knowledgeReal && !rp.startsWith(knowledgeReal + sep)) {
+      errors.push(`knowledge file outside knowledge: "${v}"`);
       continue;
     }
     // Ссылка обязана указывать на файл, не на каталог.
     const st = await stat(rp).catch(() => null);
     if (st === null || !st.isFile()) {
-      errors.push(`vault entry is not a file: "${v}"`);
+      errors.push(`knowledge entry is not a file: "${v}"`);
     }
   }
   return errors;

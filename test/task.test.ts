@@ -377,51 +377,51 @@ describe('taskCheck: валидация OBJECT', () => {
   });
 });
 
-describe('taskCheck: fd-vault', () => {
-  it('существующий файл vault — без ошибок', async () => {
+describe('taskCheck: fd-knowledge', () => {
+  it('существующий файл knowledge — без ошибок', async () => {
     const dir = await tmp();
-    const vault = await tmp();
-    await writeFile(join(vault, 'gi-schema.md'), '# schema\n');
-    await writeFile(join(dir, 'a.md'), '# ISSUE 1\n[fd-from:: AI.ANALYST]\n[fd-to:: AI.CODER]\n[fd-vault:: gi-schema.md]\n\nbody\n');
-    expect(await taskCheck(dir, { vaultRoot: vault })).toEqual([]);
+    const knowledge = await tmp();
+    await writeFile(join(knowledge, 'gi-schema.md'), '# schema\n');
+    await writeFile(join(dir, 'a.md'), '# ISSUE 1\n[fd-from:: AI.ANALYST]\n[fd-to:: AI.CODER]\n[fd-knowledge:: gi-schema.md]\n\nbody\n');
+    expect(await taskCheck(dir, { knowledgeRoot: knowledge })).toEqual([]);
   });
 
-  it('отсутствующий файл vault — ошибка', async () => {
+  it('отсутствующий файл knowledge — ошибка', async () => {
     const dir = await tmp();
-    const vault = await tmp();
-    await writeFile(join(dir, 'a.md'), '# ISSUE 1\n[fd-from:: AI.ANALYST]\n[fd-to:: AI.CODER]\n[fd-vault:: ghost.md]\n\nbody\n');
-    expect(await taskCheck(dir, { vaultRoot: vault })).toEqual([
-      { relativeFileName: 'a.md', error: 'vault file not found: "ghost.md"' },
+    const knowledge = await tmp();
+    await writeFile(join(dir, 'a.md'), '# ISSUE 1\n[fd-from:: AI.ANALYST]\n[fd-to:: AI.CODER]\n[fd-knowledge:: ghost.md]\n\nbody\n');
+    expect(await taskCheck(dir, { knowledgeRoot: knowledge })).toEqual([
+      { relativeFileName: 'a.md', error: 'knowledge file not found: "ghost.md"' },
     ]);
   });
 
-  it('без vaultRoot — fd-vault не проверяется', async () => {
+  it('без knowledgeRoot — fd-knowledge не проверяется', async () => {
     const dir = await tmp();
-    await writeFile(join(dir, 'a.md'), '# ISSUE 1\n[fd-from:: AI.ANALYST]\n[fd-to:: AI.CODER]\n[fd-vault:: ghost.md]\n\nbody\n');
+    await writeFile(join(dir, 'a.md'), '# ISSUE 1\n[fd-from:: AI.ANALYST]\n[fd-to:: AI.CODER]\n[fd-knowledge:: ghost.md]\n\nbody\n');
     expect(await taskCheck(dir)).toEqual([]);
   });
 
-  it('ссылка за границу vault (path traversal) — ошибка', async () => {
+  it('ссылка за границу knowledge (path traversal) — ошибка', async () => {
     const dir = await tmp();
-    const vault = await tmp();
-    const outside = await tmp(); // другой каталог вне vault
+    const knowledge = await tmp();
+    const outside = await tmp(); // другой каталог вне knowledge
     const secret = join(outside, 'secret.md');
     await writeFile(secret, '# secret\n');
-    const rel = relative(vault, secret); // ../fd-engine-YYY/secret.md
-    await writeFile(join(dir, 'a.md'), `# ISSUE 1\n[fd-from:: AI.ANALYST]\n[fd-to:: AI.CODER]\n[fd-vault:: ${rel}]\n\nbody\n`);
-    expect(await taskCheck(dir, { vaultRoot: vault })).toEqual([
-      { relativeFileName: 'a.md', error: `vault file outside vault: "${rel}"` },
+    const rel = relative(knowledge, secret); // ../fd-engine-YYY/secret.md
+    await writeFile(join(dir, 'a.md'), `# ISSUE 1\n[fd-from:: AI.ANALYST]\n[fd-to:: AI.CODER]\n[fd-knowledge:: ${rel}]\n\nbody\n`);
+    expect(await taskCheck(dir, { knowledgeRoot: knowledge })).toEqual([
+      { relativeFileName: 'a.md', error: `knowledge file outside knowledge: "${rel}"` },
     ]);
   });
 
   it('ссылка на каталог — ошибка (нужен файл)', async () => {
     const dir = await tmp();
-    const vault = await tmp();
-    await writeFile(join(dir, 'a.md'), '# ISSUE 1\n[fd-from:: AI.ANALYST]\n[fd-to:: AI.CODER]\n[fd-vault:: sub]\n\nbody\n');
-    // sub — каталог внутри vault, не файл.
-    await mkdir(join(vault, 'sub'));
-    expect(await taskCheck(dir, { vaultRoot: vault })).toEqual([
-      { relativeFileName: 'a.md', error: 'vault entry is not a file: "sub"' },
+    const knowledge = await tmp();
+    await writeFile(join(dir, 'a.md'), '# ISSUE 1\n[fd-from:: AI.ANALYST]\n[fd-to:: AI.CODER]\n[fd-knowledge:: sub]\n\nbody\n');
+    // sub — каталог внутри knowledge, не файл.
+    await mkdir(join(knowledge, 'sub'));
+    expect(await taskCheck(dir, { knowledgeRoot: knowledge })).toEqual([
+      { relativeFileName: 'a.md', error: 'knowledge entry is not a file: "sub"' },
     ]);
   });
 });

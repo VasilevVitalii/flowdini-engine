@@ -6,11 +6,11 @@
 
 ### `taskCheck(taskDir, opts?)`
 
-Проверка всех `.md`-файлов каталога: дубли заголовков, заголовки без номера, сиротские заголовки, битые ссылки (внутри файла и на другие файлы), ожидание от нескольких ролей, терминальность `DONE`, матрица `ISSUE` (отправитель → адресат), полнота/согласованность `OBJECT` (`obj-kind`/`obj-action`/`obj-path`), гибридный гейт (`## Q` в `REVIEW`), ссылки `fd-vault`. Возвращает `Promise<{ relativeFileName, error }[]>` — плоский список, одна запись на ошибку; `relativeFileName` — относительное имя файла (с `.md`). Несуществующий `taskDir` отклоняется (`rejects`), а не даёт пустой список.
+Проверка всех `.md`-файлов каталога: дубли заголовков, заголовки без номера, сиротские заголовки, битые ссылки (внутри файла и на другие файлы), ожидание от нескольких ролей, терминальность `DONE`, матрица `ISSUE` (отправитель → адресат), полнота/согласованность `OBJECT` (`obj-kind`/`obj-action`/`obj-path`), гибридный гейт (`## Q` в `REVIEW`), ссылки `fd-knowledge`. Возвращает `Promise<{ relativeFileName, error }[]>` — плоский список, одна запись на ошибку; `relativeFileName` — относительное имя файла (с `.md`). Несуществующий `taskDir` отклоняется (`rejects`), а не даёт пустой список.
 
 `opts.exclude` — имена файлов (с `.md`), которые не являются fd-файлами и не проверяются. Нужен для сырья, которое не обязано быть структурным: человеческого (`issue-draft.md`, пишется как есть) и бизнес-ТЗ (`issue-dom.md`, формируется кодом, но не строго структурно). Исключённый файл не индексируется как fd-файл (его заголовки/структура не проверяются), но `[[file]]`-ссылка на него остаётся валидной — проверяется только существование файла.
 
-`opts.vaultRoot` — корень vault: если задан, файлы из `fd-vault` (`[fd-vault:: file1.md,file2.md]`) проверяются на существование; без него такие ссылки пропускаются (проверить нечем — vault вне каталога задачи).
+`opts.knowledgeRoot` — корень knowledge: если задан, файлы из `fd-knowledge` (`[fd-knowledge:: file1.md,file2.md]`) проверяются на существование; без него такие ссылки пропускаются (проверить нечем — knowledge вне каталога задачи).
 
 Категории ошибок (текст на английском):
 
@@ -32,10 +32,10 @@
 - `gate Q must be first in REVIEW: "<level>"` — `## Q` в `REVIEW` (гибридный гейт) идёт не первым;
 - `gate Q must be to HUMAN.CODER: "<role>"` — `## Q` в `REVIEW` адресован не человеку-кодеру;
 - `gate Q must have fd-to (HUMAN.CODER)` — у `## Q` в `REVIEW` нет `fd-to`;
-- `vault root not found: "<v>"` — заданный `opts.vaultRoot` не существует;
-- `vault file outside vault: "<v>"` — файл из `fd-vault` вне корня vault;
-- `vault entry is not a file: "<v>"` — элемент `fd-vault` — каталог, а не файл;
-- `vault file not found: "<v>"` — файл из `fd-vault` не существует (только при заданном `opts.vaultRoot`).
+- `knowledge root not found: "<v>"` — заданный `opts.knowledgeRoot` не существует;
+- `knowledge file outside knowledge: "<v>"` — файл из `fd-knowledge` вне корня knowledge;
+- `knowledge entry is not a file: "<v>"` — элемент `fd-knowledge` — каталог, а не файл;
+- `knowledge file not found: "<v>"` — файл из `fd-knowledge` не существует (только при заданном `opts.knowledgeRoot`).
 
 ```ts
 import { taskCheck } from 'flowdini-engine';
@@ -120,7 +120,7 @@ budget:                 # лимит tool-calling ходов роли за ша�
   AI.CODER.SENIOR:
     max-turns: 8
 context:                # SPEC-биндинги — обязательный минимум контекста роли (fail-closed)
-  AI.ANALYST: [vault/gi/schema.md]
+  AI.ANALYST: [knowledge/gi/schema.md]
 ```
 
 API:
@@ -139,7 +139,7 @@ API:
 - `openArcs(content)` — состояние: топики с `fd-to`, не закрытые ни одним `fd-reply` (внутри файла), в причинном порядке. Дуга закрывается ответом с `fd-reply` на адрес `L1#L2[#L3]`, стоящим позже в документе, от автора, покрываемого адресатом (`roleCovers(to, from)`) — ответ из прошлого или от постороннего дугу не закрывает. Всё до последнего рулевого `ISSUE` от `HUMAN.*` или до `# DONE n` отбрасывается (`steeringCutoff`); дуги ПОСЛЕ `DONE` (переоткрытие) учитываются. Автор дуги — `fd-from` топика.
 - `nextStep(content)` — следующий ход: HUMAN-дуги приоритетнее (гибридный гейт — пока человек не ответил, AI не приступает), иначе первая оставшаяся дуга (не обязательно AI — в т.ч. `PROC.*`). Рекомендуемый раздел: `ISSUE→CODE/REVIEW`, `CODE/FIX→REVIEW`, `REVIEW→FIX`, `QUESTIONS→ANSWERS`; `ISSUE→AI.ANALYST` — `null` (аналитик решает сам).
 - `gateDue(content, spec)` — нужен ли `## Q` в следующем `REVIEW`: число REVIEW-итераций достигло `spec.reviewLimit` (без порога — выключен).
-- `roleBrief(spec, role, content)` — поручение роли: budget (резолв с наследованием), SPEC-биндинги `context`, `fd-vault` из адресованных `ISSUE`, открытые дуги этой роли.
+- `roleBrief(spec, role, content)` — поручение роли: budget (резолв с наследованием), SPEC-биндинги `context`, `fd-knowledge` из адресованных `ISSUE`, открытые дуги этой роли.
 
 Цикл исполнения (вне ядра): `nextStep` → `roleBrief` → агент-роль пишет раздел → `taskCheck` → снапшот после `CODE`/`FIX` → снова `nextStep`, пока не `DONE`.
 
