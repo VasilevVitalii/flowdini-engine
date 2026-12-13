@@ -18,6 +18,10 @@ export interface TFdSpecConfig {
   budget?: Record<string, TFdBudgetSpec>;
   /** Обязательный минимум контекста роли (файлы knowledge); `INSTANCE` наследует `FUNC`. */
   context?: Record<string, string[]>;
+  /** Язык контента тел разделов (ISO-код, напр. `ru`/`en`). Не задан — `ru`. */
+  language?: string;
+  /** Генерировать хостом заготовку `# ANSWERS` с пустыми `## A n` (`fd-state:: draft`) при формировании QUESTIONS. */
+  answersSkeleton?: boolean;
 }
 
 /** Ошибка валидации SPEC. */
@@ -55,6 +59,12 @@ export function validateSpec(config: TFdSpecConfig): TFdSpecError[] {
   if (config.fixReference !== undefined && typeof config.fixReference !== 'boolean') {
     errors.push({ path: 'fixReference', error: 'must be a boolean' });
   }
+  if (config.answersSkeleton !== undefined && typeof config.answersSkeleton !== 'boolean') {
+    errors.push({ path: 'answersSkeleton', error: 'must be a boolean' });
+  }
+  if (config.language !== undefined && (typeof config.language !== 'string' || config.language.trim() === '')) {
+    errors.push({ path: 'language', error: 'must be a non-empty string' });
+  }
   for (const section of ['budget', 'context'] as const) {
     const map = config[section];
     if (map === undefined) continue;
@@ -84,9 +94,11 @@ export function validateSpec(config: TFdSpecConfig): TFdSpecError[] {
 }
 
 /**
- * Распарсить YAML в SPEC-конфиг. Неизвестные ключи и неверные типы скалярных
- * полей (`review-limit`/`fix-mode`/`fix-reference`) отклоняются здесь; диапазоны и
- * нотацию ролей в `budget`/`context` проверяет `validateSpec`.
+ * Распарсить YAML в SPEC-конфиг. Единственный верхнеуровневый ключ — `spec`
+ * (как `model:`/`role:`/`provider:`/`db:` в соседних конфигах); внутри него —
+ * оси цикла и лимиты/контекст. Неизвестные ключи и неверные типы скалярных
+ * полей (`review-limit`/`fix-mode`/`fix-reference`/`language`) отклоняются
+ * здесь; диапазоны и нотацию ролей в `budget`/`context` проверяет `validateSpec`.
  */
 export function parseSpec(text: string): TFdSpecConfig {
   const raw = parse(text) as unknown;
@@ -96,8 +108,16 @@ export function parseSpec(text: string): TFdSpecConfig {
   if (typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('SPEC: корень должен быть объектом (mapping)');
   }
-  const obj = raw as Record<string, unknown>;
-  const KNOWN_KEYS = new Set(['budget', 'context', 'review-limit', 'fix-mode', 'fix-reference']);
+  const root = raw as Record<string, unknown>;
+  for (const key of Object.keys(root)) {
+    if (key !== 'spec') throw new Error(`SPEC: неизвестный ключ "${key}"`);
+  }
+  const specRaw = root.spec ?? {};
+  if (typeof specRaw !== 'object' || specRaw === null || Array.isArray(specRaw)) {
+    throw new Error('SPEC: поле "spec" должно быть объектом (mapping)');
+  }
+  const obj = specRaw as Record<string, unknown>;
+  const KNOWN_KEYS = new Set(['budget', 'context', 'review-limit', 'fix-mode', 'fix-reference', 'language', 'answers-skeleton']);
   for (const key of Object.keys(obj)) {
     if (!KNOWN_KEYS.has(key)) throw new Error(`SPEC: неизвестный ключ "${key}"`);
   }
@@ -149,6 +169,18 @@ export function parseSpec(text: string): TFdSpecConfig {
       throw new Error(`SPEC: fix-reference должен быть boolean, получено ${JSON.stringify(obj['fix-reference'])}`);
     }
     config.fixReference = obj['fix-reference'];
+  }
+  if (obj['language'] !== undefined) {
+    if (typeof obj['language'] !== 'string' || obj['language'] === '') {
+      throw new Error(`SPEC: language должен быть непустой строкой`);
+    }
+    config.language = obj['language'];
+  }
+  if (obj['answers-skeleton'] !== undefined) {
+    if (typeof obj['answers-skeleton'] !== 'boolean') {
+      throw new Error(`SPEC: answers-skeleton должен быть boolean, получено ${JSON.stringify(obj['answers-skeleton'])}`);
+    }
+    config.answersSkeleton = obj['answers-skeleton'];
   }
   return config;
 }

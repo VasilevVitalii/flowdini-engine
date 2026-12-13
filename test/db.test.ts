@@ -113,7 +113,7 @@ describe('validateDbObject', () => {
     const facts: Record<string, TFdDbFact> = { 'dbo.p_a': { exists: null, kind: null } };
     const objects = [{ objPath: 'dbo.p_a', objKind: 'procedure', objAction: 'edit' as const }];
     expect(await validateDbObject(objects, lookup(facts))).toEqual([
-      { objPath: 'dbo.p_a', error: 'cannot verify existence: "dbo.p_a"' },
+      { objPath: 'dbo.p_a', error: 'cannot verify existence: "dbo.p_a"', fatal: true },
     ]);
   });
 
@@ -145,7 +145,7 @@ describe('validateDbObject', () => {
     const facts: Record<string, TFdDbFact> = { 'dbo.p_a': { exists: true, kind: null } };
     const objects = [{ objPath: 'dbo.p_a', objKind: 'procedure', objAction: 'edit' }];
     expect(await validateDbObject(objects, lookup(facts))).toEqual([
-      { objPath: 'dbo.p_a', error: 'exists but kind unknown: "dbo.p_a"' },
+      { objPath: 'dbo.p_a', error: 'exists but kind unknown: "dbo.p_a"', fatal: true },
     ]);
   });
 
@@ -165,7 +165,7 @@ describe('validateDbObject', () => {
       await validateDbObject(objects, async () => {
         throw new Error('connection lost');
       }),
-    ).toEqual([{ objPath: 'dbo.p_a', error: 'lookup failed: connection lost' }]);
+    ).toEqual([{ objPath: 'dbo.p_a', error: 'lookup failed: connection lost', fatal: true }]);
   });
 });
 

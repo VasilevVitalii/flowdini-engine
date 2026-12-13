@@ -2,6 +2,7 @@ export { contentPretty, nowStamp } from './pretty.js';
 export {
   levelText,
   topicAddr,
+  topicFields,
   extractLinks,
   parseAddr,
   buildIndex,
@@ -17,7 +18,7 @@ export { parseSpec, readSpec, resolveRoleSetting, validateSpec } from './spec.js
 export type { TFdSpecConfig, TFdBudgetSpec, TFdSpecError } from './spec.js';
 export { extractDbObjects, validateDbObject, collectSnapshot } from './db.js';
 export type { TFdDbObject, TFdDbFact, TFdDbLookup, TFdGetDefinition, TFdDbError } from './db.js';
-export { level1List, sections, reviewFixIterations, fixReference, isDone, isCrashed, isAccept, acceptOf } from './state.js';
+export { level1List, sections, reviewFixIterations, fixReference, isDone, isCrashed, isAccept, acceptOf, isDraft } from './state.js';
 export type { TFdSection } from './state.js';
 export { taskCheck } from './task.js';
 export type { TFdTaskError, TFdTaskCheckOptions } from './task.js';

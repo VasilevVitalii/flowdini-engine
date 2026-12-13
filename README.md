@@ -107,27 +107,30 @@ const { manifestPath, files } = await captureSnapshot('/path/to/task', 2, [
 
 ### SPEC-конфиг (`spec.ts`)
 
-Декларативный контракт исполнения проекта — YAML-файл `fd.spec.yaml` (один на проект, в корне): оси цикла (`review-limit`/`fix-mode`/`fix-reference`) и лимиты/контекст по ролям. Модель роли живёт в `fd.role.yaml`, инструменты и права MCP — в `fd.mcp.yaml` (оба — зона cli, не ядра).
+Декларативный контракт исполнения проекта — YAML-файл `fd.spec.yaml` (один на проект, в корне): единственный верхнеуровневый ключ `spec:` (как `model:`/`role:`/`provider:`/`db:` в соседних конфигах), внутри — оси цикла (`review-limit`/`fix-mode`/`fix-reference`), лимиты/контекст по ролям и язык ответа (`language`). Модель роли живёт в `fd.role.yaml`, инструменты и права MCP — в `fd.mcp.yaml` (оба — зона cli, не ядра).
 
 ```yaml
-review-limit: 2          # порог итераций REVIEW→FIX; после него в REVIEW идёт ## Q к HUMAN.CODER (0 — гейт с первого REVIEW)
-fix-mode: item           # item (дефолт): отдельный FIX на замечание; bulk: один FIX на все
-fix-reference: false     # при fix-mode: item — подавать кодеру справку (предыдущие пункты + ответы)
+spec:
+  review-limit: 2        # порог итераций REVIEW→FIX; после него в REVIEW идёт ## Q к HUMAN.CODER (0 — гейт с первого REVIEW)
+  fix-mode: item         # item (дефолт): отдельный FIX на замечание; bulk: один FIX на все
+  fix-reference: false   # при fix-mode: item — подавать кодеру справку (предыдущие пункты + ответы)
+  language: ru           # язык тел разделов (ISO-код); не задан — ru
+  answers-skeleton: false # true — хост при формировании QUESTIONS дописывает `# ANSWERS n` с пустыми `## A k` (`fd-state:: draft`) под каждый вопрос
 
-budget:                 # лимит tool-calling ходов роли за шаг (INSTANCE наследует FUNC)
-  AI.CODER:
-    max-turns: 20
-  AI.CODER.SENIOR:
-    max-turns: 8
-context:                # SPEC-биндинги — обязательный минимум контекста роли (fail-closed)
-  AI.ANALYST: [knowledge/gi/schema.md]
+  budget:                # лимит tool-calling ходов роли за шаг (INSTANCE наследует FUNC)
+    AI.CODER:
+      max-turns: 20
+    AI.CODER.SENIOR:
+      max-turns: 8
+  context:               # SPEC-биндинги — обязательный минимум контекста роли (fail-closed)
+    AI.ANALYST: [knowledge/gi/schema.md]
 ```
 
 API:
 
-- `parseSpec(text)` — YAML → `TFdSpecConfig`; неизвестный ключ верхнего уровня, неверный тип скалярных полей (`review-limit`/`fix-mode`/`fix-reference`) и структурно невалидные секции `budget`/`context` (значение — объект; `budget.<роль>.max-turns` — число; `context.<роль>` — массив строк) бросают до каста — диапазоны и нотацию ролей проверяет `validateSpec`;
+- `parseSpec(text)` — YAML → `TFdSpecConfig`; единственный верхнеуровневый ключ — `spec` (как `model:`/`role:`/`provider:`/`db:` в соседних конфигах); внутри него неизвестный ключ, неверный тип скалярных полей (`review-limit`/`fix-mode`/`fix-reference`/`language`/`answers-skeleton`) и структурно невалидные секции `budget`/`context` (значение — объект; `budget.<роль>.max-turns` — число; `context.<роль>` — массив строк) бросают до каста — диапазоны и нотацию ролей проверяет `validateSpec`;
 - `readSpec(path)` — прочитать `fd.spec.yaml`;
-- `validateSpec(config)` — `TFdSpecError[]`: нотация роли (`KIND.FUNC[.INSTANCE]`, 2–3 сегмента), типы полей, `review-limit` (целое ≥ 0), `fix-mode` (`bulk`|`item`), `budget.max-turns` (целое ≥ 1), `context` (массив строк);
+- `validateSpec(config)` — `TFdSpecError[]`: нотация роли (`KIND.FUNC[.INSTANCE]`, 2–3 сегмента), типы полей, `review-limit` (целое ≥ 0), `fix-mode` (`bulk`|`item`), `budget.max-turns` (целое ≥ 1), `context` (массив строк), `language` (непустая строка), `answers-skeleton` (boolean);
 - `resolveRoleSetting(map, role)` — резолв настройки роли из карты (`budget`/`context`) с наследованием: `AI.CODER.SENIOR` без собственной записи наследует `AI.CODER`; точный ключ `INSTANCE` побеждает.
 
 `budget` (лимиты исполнения) и `context` (SPEC-биндинги — обязательный минимум контекста роли) — карты по ролям с наследованием `INSTANCE`→`FUNC`. Все опциональны; `review-limit` не задан → гейт `## Q` выключен; `review-limit: 0` → гейт с первого REVIEW; `fix-mode` не задан → `item` (дефолт в драйвере, парсер копирует поле только если задано). Модель роли и инструменты MCP в SPEC не входят — они в `fd.role.yaml` и `fd.mcp.yaml` (зона cli).

@@ -1,4 +1,4 @@
-import type { TFdContent, TFdItem, TFdLevel } from 'flowdini-spec';
+import type { TFdContent, TFdItem, TFdLevel, TFdTopic } from 'flowdini-spec';
 import { extractLinks, parseAddr, topicAddr, topicFields } from './addr.js';
 import { roleCovers } from './role.js';
 import { contentPretty } from './pretty.js';
@@ -49,6 +49,11 @@ export function sections(content: TFdContent): TFdSection[] {
     }
   }
   return out;
+}
+
+/** Черновик: `fd-state:: draft` — сообщение невидимо машине состояний (не открывает/не закрывает дуги, не accept). */
+export function isDraft(topic: TFdTopic): boolean {
+  return topicFields(topic, 'fd-state').includes('draft');
 }
 
 /**
@@ -134,9 +139,15 @@ export function isDone(content: TFdContent): boolean {
   return l1s.length > 0 && l1s[l1s.length - 1].title === 'DONE';
 }
 
-/** Таск в аварийном состоянии: в журнале есть `# CRASH n` (терминальный маркер, процесс стоит). */
+/** Таск в аварийном состоянии: в журнале есть `# CRASH n` БЕЗ адресата (fd-to) —
+ *  терминальный маркер, процесс стоит. `# CRASH n` с `fd-to` — обрабатываемая дуга
+ *  (эскалация кодер→аналитик), НЕ терминал. */
 export function isCrashed(content: TFdContent): boolean {
-  return level1List(content).some((l) => l.title === 'CRASH');
+  return content.itemList.some((item) => {
+    const l1 = item.topic.level1;
+    if (l1 === null || l1.title !== 'CRASH') return false;
+    return topicFields(item.topic, 'fd-to').length === 0;
+  });
 }
 
 /** Items одного подзаголовка (`level1` + `level2` совпадают). */
@@ -254,6 +265,7 @@ export function isAccept(text: string | null): boolean {
 export function acceptOf(content: TFdContent, arcAddr: string): boolean | null {
   for (const item of content.itemList) {
     if (topicAddr(item.topic) !== arcAddr) continue;
+    if (isDraft(item.topic)) return null; // черновик — ответа ещё нет
     const l1 = item.topic.level1;
     if (l1 === null || l1.title !== 'ANSWERS') return null;
     // Каноническая форма ответа человека: `ANSWERS n#A m` (L2 = `A`, без L3).

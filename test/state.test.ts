@@ -343,4 +343,9 @@ describe('acceptOf', () => {
     const c = s('# ANSWERS 1\n\n## BUG 1\n[fd-from:: HUMAN.ANALYST] [fd-to:: AI.ANALYST]\n\n+\n');
     expect(acceptOf(c, 'ANSWERS 1#BUG 1')).toBeNull();
   });
+
+  it('draft-скелет (fd-state:: draft) — null (черновик, ответа ещё нет)', () => {
+    const c = s('# ANSWERS 1\n\n## A 1\n[fd-from:: HUMAN.ANALYST] [fd-reply:: [[#QUESTIONS 1#Q 1]]] [fd-state:: draft]\n');
+    expect(acceptOf(c, 'ANSWERS 1#A 1')).toBeNull();
+  });
 });

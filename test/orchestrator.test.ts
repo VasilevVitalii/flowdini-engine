@@ -227,9 +227,59 @@ reopen
     // CODE 1 до DONE — перебит; ISSUE 2 после DONE — остаётся.
     expect(openArcs(c).map((a) => a.addr)).toEqual(['ISSUE 2']);
   });
+
+  it('draft-скелет ответа (fd-state:: draft) не закрывает дугу вопроса', () => {
+    const c = contentOf(`# QUESTIONS 1
+
+## Q 1
+[fd-from:: AI.ANALYST]
+[fd-to:: HUMAN.ANALYST]
+
+вопрос
+
+# ANSWERS 1
+
+## A 1
+[fd-from:: HUMAN.ANALYST]
+[fd-reply:: [[#QUESTIONS 1#Q 1]]]
+[fd-state:: draft]
+`);
+    // Черновик не закрывает Q 1 (и сам, без fd-to, не открывает дугу).
+    expect(openArcs(c)).toEqual([
+      { addr: 'QUESTIONS 1#Q 1', from: ['AI.ANALYST'], to: ['HUMAN.ANALYST'] },
+    ]);
+  });
+
+  it('снятие draft (тело + fd-to) — ответ закрывает дугу и открывает свою', () => {
+    const c = contentOf(`# QUESTIONS 1
+
+## Q 1
+[fd-from:: AI.ANALYST]
+[fd-to:: HUMAN.ANALYST]
+
+вопрос
+
+# ANSWERS 1
+
+## A 1
+[fd-from:: HUMAN.ANALYST]
+[fd-to:: AI.ANALYST]
+[fd-reply:: [[#QUESTIONS 1#Q 1]]]
+
+ответ
+`);
+    expect(openArcs(c).map((a) => a.addr)).toEqual(['ANSWERS 1#A 1']);
+  });
 });
 
 describe('nextStep', () => {
+  it('CRASH с fd-to (эскалация кодер→аналитик) → дуга аналитику, section null', () => {
+    const c = contentOf(`# CRASH 1\n[fd-from:: AI.CODER]\n[fd-to:: AI.ANALYST]\n\nкодер упал\n`);
+    const step = nextStep(c);
+    expect(step?.arc.to).toEqual(['AI.ANALYST']);
+    expect(step?.section).toBeNull();
+  });
+
   it('HUMAN-дуга приоритетнее AI-дуги', () => {
     const c = contentOf(`# ISSUE 1
 [fd-from:: AI.WRITER]
@@ -378,6 +428,12 @@ describe('isCrashed', () => {
   it('без CRASH → false', () => {
     expect(isCrashed(contentOf(`# ISSUE 1\n[fd-from:: AI.WRITER]\n[fd-to:: AI.ANALYST]\n\nbody\n`))).toBe(false);
   });
+
+  it('# CRASH n с fd-to (обрабатываемая эскалация) → НЕ терминал', () => {
+    expect(
+      isCrashed(contentOf(`# CRASH 1\n[fd-from:: AI.CODER]\n[fd-to:: AI.ANALYST]\n\nкодер упал\n`)),
+    ).toBe(false);
+  });
 });
 
 describe('gateDue', () => {
@@ -419,12 +475,12 @@ describe('gateDue', () => {
 `;
 
   it('число REVIEW достигло порога → true', () => {
-    expect(gateDue(contentOf(twoReviews), parseSpec('review-limit: 2\n'))).toBe(true);
+    expect(gateDue(contentOf(twoReviews), parseSpec('spec:\n  review-limit: 2\n'))).toBe(true);
   });
 
   it('ниже порога → false', () => {
     const one = twoReviews.slice(0, twoReviews.indexOf('# REVIEW 2'));
-    expect(gateDue(contentOf(one), parseSpec('review-limit: 2\n'))).toBe(false);
+    expect(gateDue(contentOf(one), parseSpec('spec:\n  review-limit: 2\n'))).toBe(false);
   });
 
   it('без reviewLimit → false', () => {
@@ -432,19 +488,20 @@ describe('gateDue', () => {
   });
 
   it('review-limit: 0 — гейт с первого REVIEW (порог 0 достигнут всегда)', () => {
-    expect(gateDue(contentOf(twoReviews), parseSpec('review-limit: 0\n'))).toBe(true);
-    expect(gateDue(contentOf(''), parseSpec('review-limit: 0\n'))).toBe(true);
+    expect(gateDue(contentOf(twoReviews), parseSpec('spec:\n  review-limit: 0\n'))).toBe(true);
+    expect(gateDue(contentOf(''), parseSpec('spec:\n  review-limit: 0\n'))).toBe(true);
   });
 });
 
 describe('roleBrief', () => {
   it('оси, контекст, knowledge, дуги роли', () => {
-    const spec = parseSpec(`review-limit: 1
-budget:
-  AI.CODER:
-    max-turns: 20
-context:
-  AI.CODER: [knowledge/gi/schema.md]
+    const spec = parseSpec(`spec:
+  review-limit: 1
+  budget:
+    AI.CODER:
+      max-turns: 20
+  context:
+    AI.CODER: [knowledge/gi/schema.md]
 `);
     const c = contentOf(`# ISSUE 1
 [fd-from:: AI.ANALYST]

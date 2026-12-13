@@ -36,6 +36,11 @@ export type TFdGetDefinition = (objPath: string) => Promise<string>;
 export interface TFdDbError {
   objPath: string;
   error: string;
+  /** `true` = инфраструктурная (БД недоступна, сбой адаптера, неопределённый тип) —
+   *  чинится окружением, НЕ правкой ТЗ; отсутствует/`false` = ошибка плана (неверная
+   *  БД в obj-path, объект не найден/уже есть, неверный kind/action) — чинится правкой
+   *  issue-app.md. Хост эскалирует аналитику только не-fatal. */
+  fatal?: boolean;
 }
 
 /** Валидные `obj-kind` (кодеру даём procedure/function/view, DDL таблиц — человек). */
@@ -94,21 +99,26 @@ export async function validateDbObject(
       errors.push({
         objPath: obj.objPath,
         error: `lookup failed: ${String((e as { message?: unknown })?.message ?? e)}`,
+        fatal: true,
       });
       continue;
     }
     if (fact.exists === null) {
-      errors.push({
+      const err: TFdDbError = {
         objPath: obj.objPath,
         error: fact.reason !== undefined
           ? `cannot verify existence: ${fact.reason}`
           : `cannot verify existence: "${obj.objPath}"`,
-      });
+      };
+      // reason (напр. «database does not match connection») — ошибка obj-path в ТЗ,
+      // чинится правкой issue-app.md (не-fatal); без reason — сбой соединения/доступа.
+      if (fact.reason === undefined) err.fatal = true;
+      errors.push(err);
       continue;
     }
     if (fact.exists) {
       if (fact.kind === null) {
-        errors.push({ objPath: obj.objPath, error: `exists but kind unknown: "${obj.objPath}"` });
+        errors.push({ objPath: obj.objPath, error: `exists but kind unknown: "${obj.objPath}"`, fatal: true });
         continue;
       }
       if (obj.objAction === 'create') {

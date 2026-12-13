@@ -3,7 +3,7 @@ import { extractLinks, parseAddr, topicAddr, topicFields } from './addr.js';
 import { roleCovers } from './role.js';
 import { resolveRoleSetting } from './spec.js';
 import type { TFdBudgetSpec, TFdSpecConfig } from './spec.js';
-import { level1List, reviewFixIterations, isCrashed, isDone } from './state.js';
+import { level1List, reviewFixIterations, isCrashed, isDone, isDraft } from './state.js';
 
 /** Открытая дуга: топик с `fd-to`, на который ещё никто не ответил (`fd-reply`). */
 export interface TFdOpenArc {
@@ -28,6 +28,7 @@ export interface TFdNextStep {
 function steeringCutoff(content: TFdContent): number {
   let steerAt = -1;
   content.itemList.forEach((item, i) => {
+    if (isDraft(item.topic)) return; // черновик не рулит процессом
     const l1 = item.topic.level1;
     if (l1 === null || item.topic.level2 !== null) return;
     // DONE — терминальный рубеж: перебивает всё до него так же, как рулевой ISSUE.
@@ -46,6 +47,7 @@ export function openArcs(content: TFdContent): TFdOpenArc[] {
   const arcs: TFdOpenArc[] = [];
   content.itemList.forEach((item, i) => {
     if (i < steerAt) return; // перебито рулевым ISSUE от HUMAN (или DONE)
+    if (isDraft(item.topic)) return; // черновик не создаёт дугу
     const to = topicFields(item.topic, 'fd-to');
     if (to.length === 0) return;
     const addr = topicAddr(item.topic);
@@ -55,6 +57,7 @@ export function openArcs(content: TFdContent): TFdOpenArc[] {
     // новую дугу, ссылка на ещё не появившийся топик её не закрывает).
     const answered = to.some((t) =>
       content.itemList.slice(i + 1).some((later) => {
+        if (isDraft(later.topic)) return false; // черновик не закрывает дугу
         const from = topicFields(later.topic, 'fd-from');
         if (!from.some((rf) => roleCovers(t, rf))) return false;
         return topicFields(later.topic, 'fd-reply').some((v) =>
